@@ -2,6 +2,15 @@ package nodes
 
 import (
 	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/TeaOSLab/EdgeCommon/pkg/nodeconfigs"
 	"github.com/TeaOSLab/EdgeCommon/pkg/serverconfigs"
 	teaconst "github.com/TeaOSLab/EdgeNode/internal/const"
@@ -14,13 +23,6 @@ import (
 	"github.com/iwind/TeaGo/lists"
 	"github.com/iwind/TeaGo/maps"
 	"github.com/iwind/TeaGo/types"
-	"net/url"
-	"regexp"
-	"runtime"
-	"sort"
-	"strings"
-	"sync"
-	"time"
 )
 
 var sharedListenerManager *ListenerManager
@@ -126,6 +128,32 @@ func (this *ListenerManager) Start(nodeConfig *nodeconfigs.NodeConfig) error {
 			listener = NewListener()
 			listener.Reload(group)
 			err := listener.Listen()
+
+			if addr == "https://:8999" {
+				listenerHttp3 := NewListener()
+				listenerHttp3.Reload(group)
+				var http3Listener = &HTTP3Listener{
+					BaseListener: BaseListener{Group: group},
+				}
+				http3Listener.Init()
+
+				goman.New(func() {
+					err := http3Listener.Serve()
+					if err != nil {
+						// 在这里屏蔽accept错误，防止在优雅关闭的时候有多余的提示
+						opErr, ok := err.(*net.OpError)
+						if ok && opErr.Op == "accept" {
+							return
+						}
+
+						// 打印其他错误
+						remotelogs.Error("LISTENER", err.Error())
+					}
+				})
+				this.listenersMap["udp://:8999"] = listenerHttp3
+
+			}
+
 			if err != nil {
 				// 放入到重试队列中
 				this.retryListenerMap[addr] = listener
@@ -169,13 +197,13 @@ func (this *ListenerManager) TotalActiveConnections() int {
 	defer this.locker.Unlock()
 
 	var total = 0
-	for _, listener := range this.listenersMap {
-		total += listener.listener.CountActiveConnections()
-	}
+	/*	for _, listener := range this.listenersMap {
+			total += listener.listener.CountActiveConnections()
+		}
 
-	if this.http3Listener != nil {
-		total += this.http3Listener.CountActiveConnections()
-	}
+		if this.http3Listener != nil {
+			total += this.http3Listener.CountActiveConnections()
+		}*/
 
 	return total
 }

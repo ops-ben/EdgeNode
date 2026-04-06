@@ -7,6 +7,21 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net"
+	"net/http"
+	"net/textproto"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
 	"github.com/TeaOSLab/EdgeCommon/pkg/nodeconfigs"
 	"github.com/TeaOSLab/EdgeCommon/pkg/serverconfigs"
 	"github.com/TeaOSLab/EdgeNode/internal/caches"
@@ -22,19 +37,6 @@ import (
 	"github.com/iwind/gowebp"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
-	"image"
-	"image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
-	"net"
-	"net/http"
-	"net/textproto"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
-	"sync/atomic"
 )
 
 var webPThreads int32
@@ -295,6 +297,32 @@ func (this *HTTPWriter) PrepareCache(resp *http.Response, size int64) {
 				var maxAge = types.Int64(piece[eqIndex+1:])
 				if maxAge > 0 {
 					life = maxAge
+				}
+			}
+		}
+	}
+
+	// 测试s-maxage
+	if this.req.web.Cache != nil {
+		var cacheControl = this.GetHeader("Cache-Control")
+		pieces := strings.Split(cacheControl, ",")
+
+		for _, piece := range pieces {
+			// 去除两侧空格，防止 " s-maxage" 匹配失败
+			piece = strings.TrimSpace(piece)
+
+			eqIndex := strings.Index(piece, "=")
+			if eqIndex > 0 {
+				key := piece[:eqIndex]
+				valueStr := piece[eqIndex+1:]
+
+				// 2. 提取 s-maxage
+				if key == "s-maxage" {
+					// 将字符串转换为数字 (类似您代码中的 types.Int64)
+					val, err := strconv.ParseInt(valueStr, 10, 64)
+					if err == nil && val > 0 {
+						life = val
+					}
 				}
 			}
 		}
